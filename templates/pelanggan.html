@@ -1,0 +1,319 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Pelanggan - Vehicle Rental</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <style>
+        body {
+            background: #f4f6f9;
+            font-family: Arial, sans-serif;
+        }
+
+        .sidebar {
+            width: 240px;
+            min-height: 100vh;
+            background: #172554;
+            position: fixed;
+            padding: 25px 15px;
+            color: white;
+        }
+
+        .sidebar h4 {
+            font-size: 19px;
+            margin-bottom: 35px;
+        }
+
+        .sidebar a {
+            display: block;
+            color: #cbd5e1;
+            text-decoration: none;
+            padding: 12px 15px;
+            border-radius: 8px;
+            margin-bottom: 8px;
+        }
+
+        .sidebar a:hover,
+        .sidebar a.active {
+            background: #2563eb;
+            color: white;
+        }
+
+        .main-content {
+            margin-left: 240px;
+            padding: 30px;
+        }
+
+        .content-card {
+            background: white;
+            border-radius: 12px;
+            padding: 25px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+
+        .table th {
+            background: #f1f5f9;
+        }
+    </style>
+</head>
+
+<body>
+
+<!-- SIDEBAR -->
+<div class="sidebar">
+
+    <h4>Vehicle Rental</h4>
+
+    <a href="/">Dashboard</a>
+    <a href="/kendaraan">Data Kendaraan</a>
+    <a href="/pelanggan" class="active">Data Pelanggan</a>
+
+</div>
+
+
+<!-- MAIN CONTENT -->
+<div class="main-content">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+
+        <div>
+            <h3 class="fw-bold">Data Pelanggan</h3>
+            <p class="text-muted mb-0">
+                Kelola informasi pelanggan penyewaan kendaraan.
+            </p>
+        </div>
+
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalTambah">
+            + Tambah Pelanggan
+        </button>
+
+    </div>
+
+
+    <!-- NOTIFIKASI -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show">
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+
+    <!-- TABEL PELANGGAN -->
+    <div class="content-card">
+
+        <div class="table-responsive">
+
+            <table class="table table-hover align-middle">
+
+                <thead>
+                    <tr>
+                        <th>No</th>
+                        <th>Nama</th>
+                        <th>NIK</th>
+                        <th>No. Telepon</th>
+                        <th>Alamat</th>
+                        <th>Email</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for p in pelanggan %}
+
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>{{ p.nama }}</td>
+                        <td>{{ p.nik }}</td>
+                        <td>{{ p.no_telepon }}</td>
+                        <td>{{ p.alamat }}</td>
+                        <td>{{ p.email }}</td>
+
+                        <td>
+                            <button
+                                class="btn btn-warning btn-sm"
+                                data-bs-toggle="modal"
+                                data-bs-target="#modalEdit{{ p.id_pelanggan }}">
+                                Edit
+                            </button>
+
+                            <form
+                                action="{{ url_for('pelanggan.hapus_pelanggan', id=p.id_pelanggan) }}"
+                                method="POST"
+                                class="d-inline"
+                                onsubmit="return confirm('Yakin ingin menghapus pelanggan ini?')">
+
+                                <button type="submit" class="btn btn-danger btn-sm">
+                                    Hapus
+                                </button>
+
+                            </form>
+                        </td>
+                    </tr>
+
+
+                    <!-- MODAL EDIT -->
+                    {% endfor %}
+
+                    {% if not pelanggan %}
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4">
+                            Belum ada data pelanggan.
+                        </td>
+                    </tr>
+                    {% endif %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- MODAL TAMBAH -->
+<div class="modal fade" id="modalTambah" tabindex="-1">
+
+    <div class="modal-dialog">
+
+        <div class="modal-content">
+
+            <form action="{{ url_for('pelanggan.tambah_pelanggan') }}" method="POST">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Tambah Pelanggan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+
+                    <div class="mb-3">
+                        <label class="form-label">Nama Lengkap</label>
+                        <input type="text" name="nama" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">NIK</label>
+                        <input type="text" name="nik" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">No. Telepon</label>
+                        <input type="text" name="no_telepon" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Alamat</label>
+                        <textarea name="alamat" class="form-control" required></textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Email</label>
+                        <input type="email" name="email" class="form-control" required>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Batal
+                    </button>
+
+                    <button type="submit" class="btn btn-primary">
+                        Simpan Pelanggan
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- MODAL EDIT PELANGGAN -->
+{% for p in pelanggan %}
+
+<div class="modal fade" id="modalEdit{{ p.id_pelanggan }}" tabindex="-1">
+
+    <div class="modal-dialog">
+
+        <div class="modal-content">
+
+            <form action="{{ url_for('pelanggan.edit_pelanggan', id=p.id_pelanggan) }}" method="POST">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Edit Pelanggan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+
+                    <div class="mb-3">
+                        <label class="form-label">Nama Lengkap</label>
+                        <input type="text" name="nama" class="form-control" value="{{ p.nama }}" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">NIK</label>
+                        <input type="text" name="nik" class="form-control" value="{{ p.nik }}" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">No. Telepon</label>
+                        <input type="text" name="no_telepon" class="form-control" value="{{ p.no_telepon }}" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Alamat</label>
+                        <textarea name="alamat" class="form-control" required>{{ p.alamat }}</textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Email</label>
+                        <input type="email" name="email" class="form-control" value="{{ p.email }}" required>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Batal
+                    </button>
+
+                    <button type="submit" class="btn btn-warning">
+                        Simpan Perubahan
+                    </button>
+
+                </div>
+
+            </form>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endfor %}
+
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+</body>
+</html>
