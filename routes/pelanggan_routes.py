@@ -1,9 +1,27 @@
 
+import re
+
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from database.database.mysql_connection import get_mysql_connection
 from services.mongo_service import catat_aktivitas
 
 pelanggan_bp = Blueprint("pelanggan", __name__)
+
+EMAIL_PATTERN = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
+
+
+def _validasi_data_pelanggan(nama, nik, no_telepon, alamat, email):
+    if not all([nama, nik, no_telepon, alamat, email]):
+        return "Semua kolom wajib diisi."
+    if not re.fullmatch(r"[0-9]{16}", nik):
+        return "NIK harus terdiri dari 16 angka."
+    if len(email) > 100 or not EMAIL_PATTERN.fullmatch(email):
+        return "Format email tidak valid."
+    return None
 
 
 # =====================================
@@ -31,6 +49,8 @@ def daftar_pelanggan():
 
         finally:
             connection.close()
+    else:
+        flash("Koneksi MySQL gagal.", "danger")
 
     return render_template(
         "pelanggan.html",
@@ -47,10 +67,13 @@ def tambah_pelanggan():
     nik = request.form.get("nik", "").strip()
     no_telepon = request.form.get("no_telepon", "").strip()
     alamat = request.form.get("alamat", "").strip()
-    email = request.form.get("email", "").strip()
+    email = request.form.get("email", "").strip().lower()
 
-    if not all([nama, nik, no_telepon, alamat, email]):
-        flash("Semua kolom wajib diisi.", "warning")
+    error_validasi = _validasi_data_pelanggan(
+        nama, nik, no_telepon, alamat, email
+    )
+    if error_validasi:
+        flash(error_validasi, "warning")
         return redirect(url_for("pelanggan.daftar_pelanggan"))
 
     connection = get_mysql_connection()
@@ -73,7 +96,7 @@ def tambah_pelanggan():
             id_baru = cursor.lastrowid
             connection.commit()
 
-            catat_aktivitas(
+            tercatat = catat_aktivitas(
                 user="Admin",
                 aktivitas="Tambah Pelanggan",
                 tabel_terkait="pelanggan",
@@ -81,15 +104,26 @@ def tambah_pelanggan():
                 detail=f"Menambahkan pelanggan {nama}"
             )
 
-            flash("Pelanggan berhasil ditambahkan.", "success")
+            if tercatat:
+                flash("Pelanggan berhasil ditambahkan.", "success")
+            else:
+                flash(
+                    "Pelanggan tersimpan, tetapi aktivitas gagal dicatat di MongoDB.",
+                    "warning"
+                )
 
         except Exception as e:
             connection.rollback()
             print("ERROR TAMBAH PELANGGAN:", e)
-            flash(f"Gagal menambahkan pelanggan: {e}", "danger")
+            if getattr(e, "errno", None) == 1062:
+                flash("NIK atau email sudah terdaftar.", "danger")
+            else:
+                flash(f"Gagal menambahkan pelanggan: {e}", "danger")
 
         finally:
             connection.close()
+    else:
+        flash("Koneksi MySQL gagal.", "danger")
 
     return redirect(url_for("pelanggan.daftar_pelanggan"))
 
@@ -103,10 +137,13 @@ def edit_pelanggan(id):
     nik = request.form.get("nik", "").strip()
     no_telepon = request.form.get("no_telepon", "").strip()
     alamat = request.form.get("alamat", "").strip()
-    email = request.form.get("email", "").strip()
+    email = request.form.get("email", "").strip().lower()
 
-    if not all([nama, nik, no_telepon, alamat, email]):
-        flash("Semua kolom wajib diisi.", "warning")
+    error_validasi = _validasi_data_pelanggan(
+        nama, nik, no_telepon, alamat, email
+    )
+    if error_validasi:
+        flash(error_validasi, "warning")
         return redirect(url_for("pelanggan.daftar_pelanggan"))
 
     connection = get_mysql_connection()
@@ -129,7 +166,7 @@ def edit_pelanggan(id):
 
             connection.commit()
 
-            catat_aktivitas(
+            tercatat = catat_aktivitas(
                 user="Admin",
                 aktivitas="Edit Pelanggan",
                 tabel_terkait="pelanggan",
@@ -137,15 +174,26 @@ def edit_pelanggan(id):
                 detail=f"Mengubah data pelanggan {nama}"
             )
 
-            flash("Data pelanggan berhasil diperbarui.", "success")
+            if tercatat:
+                flash("Data pelanggan berhasil diperbarui.", "success")
+            else:
+                flash(
+                    "Data pelanggan diperbarui, tetapi aktivitas gagal dicatat di MongoDB.",
+                    "warning"
+                )
 
         except Exception as e:
             connection.rollback()
             print("ERROR EDIT PELANGGAN:", e)
-            flash(f"Gagal memperbarui pelanggan: {e}", "danger")
+            if getattr(e, "errno", None) == 1062:
+                flash("NIK atau email sudah digunakan pelanggan lain.", "danger")
+            else:
+                flash(f"Gagal memperbarui pelanggan: {e}", "danger")
 
         finally:
             connection.close()
+    else:
+        flash("Koneksi MySQL gagal.", "danger")
 
     return redirect(url_for("pelanggan.daftar_pelanggan"))
 
@@ -181,7 +229,7 @@ def hapus_pelanggan(id):
 
             connection.commit()
 
-            catat_aktivitas(
+            tercatat = catat_aktivitas(
                 user="Admin",
                 aktivitas="Hapus Pelanggan",
                 tabel_terkait="pelanggan",
@@ -189,7 +237,13 @@ def hapus_pelanggan(id):
                 detail=f"Menghapus pelanggan {nama}"
             )
 
-            flash("Pelanggan berhasil dihapus.", "success")
+            if tercatat:
+                flash("Pelanggan berhasil dihapus.", "success")
+            else:
+                flash(
+                    "Pelanggan dihapus, tetapi aktivitas gagal dicatat di MongoDB.",
+                    "warning"
+                )
 
         except Exception as e:
             connection.rollback()
@@ -203,5 +257,7 @@ def hapus_pelanggan(id):
 
         finally:
             connection.close()
+    else:
+        flash("Koneksi MySQL gagal.", "danger")
 
     return redirect(url_for("pelanggan.daftar_pelanggan"))

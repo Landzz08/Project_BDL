@@ -22,12 +22,16 @@ CREATE TABLE IF NOT EXISTS kendaraan (
     jenis ENUM('Mobil', 'Motor') NOT NULL,
     tahun YEAR NOT NULL,
     harga_sewa_per_hari DECIMAL(12,2) NOT NULL,
-    status_kendaraan ENUM('Tersedia', 'Disewa')
+    status_kendaraan ENUM('Tersedia', 'Disewa', 'Perawatan')
         NOT NULL DEFAULT 'Tersedia',
 
     CONSTRAINT chk_harga_kendaraan
         CHECK (harga_sewa_per_hari > 0)
 ) ENGINE=InnoDB;
+
+ALTER TABLE kendaraan
+    MODIFY status_kendaraan ENUM('Tersedia', 'Disewa', 'Perawatan')
+    NOT NULL DEFAULT 'Tersedia';
 
 -- ==========================================
 -- 2. TABEL PELANGGAN

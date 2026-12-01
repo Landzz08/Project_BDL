@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Penyewaan - Vehicle Rental</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/app.css') }}" rel="stylesheet">
+    <style>
+        body { background: #f4f6f9; }
+        .sidebar { min-height: 100vh; background: #172554; }
+        .sidebar h5 { color: white; }
+        .sidebar a {
+            display: block; color: #dbeafe; text-decoration: none;
+            padding: 12px; border-radius: 8px; margin-bottom: 5px;
+        }
+        .sidebar a:hover, .sidebar a.active { background: #1e40af; color: white; }
+        .content-card { border: 0; border-radius: 12px; }
+    </style>
+</head>
+<body>
+<div class="container-fluid">
+    <div class="row">
+        <nav class="col-md-2 sidebar p-3">
+            {% include "_sidebar.html" %}
+        </nav>
+        <main class="col-md-10 p-4" id="page-content">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div>
+                    <h3 class="mb-1">Data Penyewaan</h3>
+                    <p class="text-muted mb-0">Kelola transaksi penyewaan kendaraan.</p>
+                </div>
+                <button class="btn btn-primary" data-bs-toggle="modal"
+                        data-bs-target="#modalTambah">+ Tambah Penyewaan</button>
+            </div>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }} alert-dismissible fade show">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+            {% endwith %}
+
+            <input class="form-control search-control mb-3" type="search"
+                   placeholder="Cari pelanggan, kendaraan, atau status..."
+                   aria-label="Cari penyewaan"
+                   data-filter-table="#rental-table" data-filter-type="search">
+
+            <div class="card content-card shadow-sm">
+                <div class="card-body table-responsive">
+                    <table class="table table-hover align-middle" id="rental-table">
+                        <thead class="table-light">
+                            <tr>
+                                <th>ID</th><th>Pelanggan</th><th>Kendaraan</th>
+                                <th>Tanggal Sewa</th><th>Rencana Kembali</th>
+                                <th>Total</th><th>Status</th><th>Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for s in penyewaan %}
+                            <tr data-status="{{ s.status_penyewaan }}">
+                                <td>{{ s.id_penyewaan }}</td>
+                                <td>{{ s.nama_pelanggan }}</td>
+                                <td>{{ s.nomor_polisi }} - {{ s.merk }} {{ s.model }}</td>
+                                <td>{{ s.tanggal_sewa }}</td>
+                                <td>{{ s.tanggal_rencana_kembali }}</td>
+                                <td>Rp {{ "{:,.0f}".format(s.total_harga) }}</td>
+                                <td>
+                                    {% if s.status_penyewaan == "Berjalan" %}
+                                        <span class="badge bg-warning text-dark">Berjalan</span>
+                                    {% else %}
+                                        <span class="badge bg-success">Selesai</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-nowrap">
+                                    {% if s.status_penyewaan == "Berjalan" %}
+                                    <button class="btn btn-sm btn-warning"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#edit{{ s.id_penyewaan }}">Edit</button>
+                                    <form class="d-inline" method="POST"
+                                          data-ajax
+                                          action="{{ url_for('penyewaan.hapus_penyewaan', id=s.id_penyewaan) }}"
+                                          onsubmit="return confirm('Hapus penyewaan ini? Kendaraan akan tersedia kembali.')">
+                                        <button class="btn btn-sm btn-danger">Hapus</button>
+                                    </form>
+                                    {% else %}
+                                        <span class="text-muted">Selesai</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+
+                            {% else %}
+                            <tr><td colspan="8" class="text-center text-muted">Belum ada data penyewaan.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% for s in penyewaan if s.status_penyewaan == "Berjalan" %}
+            <div class="modal fade" id="edit{{ s.id_penyewaan }}" tabindex="-1">
+                <div class="modal-dialog modal-lg">
+                    <div class="modal-content">
+                        <form method="POST" data-ajax data-rental-form
+                              action="{{ url_for('penyewaan.edit_penyewaan', id=s.id_penyewaan) }}">
+                            <div class="modal-header">
+                                <h5 class="modal-title">Edit Penyewaan #{{ s.id_penyewaan }}</h5>
+                                <button type="button" class="btn-close"
+                                        data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <label class="form-label">Pelanggan</label>
+                                <select class="form-select mb-3" name="id_pelanggan" required>
+                                    {% for p in pelanggan %}
+                                    <option value="{{ p.id_pelanggan }}"
+                                        {% if p.id_pelanggan == s.id_pelanggan %}selected{% endif %}>
+                                        {{ p.nama }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                                <label class="form-label">Kendaraan</label>
+                                <select class="form-select mb-3" name="id_kendaraan"
+                                        data-rental-vehicle required>
+                                    {% for k in kendaraan %}
+                                        {% if k.status_kendaraan == "Tersedia" or k.id_kendaraan == s.id_kendaraan %}
+                                        <option value="{{ k.id_kendaraan }}"
+                                            data-rate="{{ k.harga_sewa_per_hari }}"
+                                            {% if k.id_kendaraan == s.id_kendaraan %}selected{% endif %}>
+                                            {{ k.nomor_polisi }} - {{ k.merk }} {{ k.model }}
+                                        </option>
+                                        {% endif %}
+                                    {% endfor %}
+                                </select>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Tanggal Sewa</label>
+                                        <input class="form-control mb-3" type="date"
+                                               name="tanggal_sewa"
+                                               data-date-start
+                                               value="{{ s.tanggal_sewa.strftime('%Y-%m-%d') }}"
+                                               required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Rencana Kembali</label>
+                                        <input class="form-control mb-3" type="date"
+                                               name="tanggal_rencana_kembali"
+                                               data-date-end
+                                               value="{{ s.tanggal_rencana_kembali.strftime('%Y-%m-%d') }}"
+                                               required>
+                                    </div>
+                                </div>
+                                <small class="text-muted d-block">Total harga dihitung dari tarif kendaraan dan lama sewa.</small>
+                                <strong class="d-block mt-2" data-rental-total></strong>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary"
+                                        data-bs-dismiss="modal">Batal</button>
+                                <button class="btn btn-primary">Simpan Perubahan</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </main>
+    </div>
+</div>
+
+<div class="modal fade" id="modalTambah" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form method="POST" data-ajax data-rental-form
+                  action="{{ url_for('penyewaan.tambah_penyewaan') }}">
+                <div class="modal-header">
+                    <h5 class="modal-title">Tambah Penyewaan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label">Pelanggan</label>
+                    <select class="form-select mb-3" name="id_pelanggan" required>
+                        <option value="">Pilih pelanggan</option>
+                        {% for p in pelanggan %}
+                        <option value="{{ p.id_pelanggan }}">{{ p.nama }}</option>
+                        {% endfor %}
+                    </select>
+                    <label class="form-label">Kendaraan tersedia</label>
+                    <select class="form-select mb-3" name="id_kendaraan"
+                            data-rental-vehicle required>
+                        <option value="">Pilih kendaraan</option>
+                        {% for k in kendaraan if k.status_kendaraan == "Tersedia" %}
+                        <option value="{{ k.id_kendaraan }}"
+                                data-rate="{{ k.harga_sewa_per_hari }}">
+                            {{ k.nomor_polisi }} - {{ k.merk }} {{ k.model }} (Rp {{ "{:,.0f}".format(k.harga_sewa_per_hari) }}/hari)
+                        </option>
+                        {% endfor %}
+                    </select>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <label class="form-label">Tanggal Sewa</label>
+                            <input class="form-control mb-3" type="date"
+                                   name="tanggal_sewa" data-date-start required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Rencana Kembali</label>
+                            <input class="form-control mb-3" type="date"
+                                   name="tanggal_rencana_kembali" data-date-end required>
+                        </div>
+                    </div>
+                    <small class="text-muted d-block">Total harga dihitung otomatis.</small>
+                    <strong class="d-block mt-2" data-rental-total></strong>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary"
+                            data-bs-dismiss="modal">Batal</button>
+                    <button class="btn btn-primary">Simpan Penyewaan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

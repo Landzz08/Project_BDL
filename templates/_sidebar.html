@@ -1,0 +1,15 @@
+<h5 class="mb-4">Vehicle Rental</h5>
+<a href="{{ url_for('dashboard') }}"
+   class="{% if request.endpoint == 'dashboard' %}active{% endif %}">Dashboard</a>
+<a href="{{ url_for('kendaraan.daftar_kendaraan') }}"
+   class="{% if request.endpoint.startswith('kendaraan.') %}active{% endif %}">Data Kendaraan</a>
+<a href="{{ url_for('pelanggan.daftar_pelanggan') }}"
+   class="{% if request.endpoint.startswith('pelanggan.') %}active{% endif %}">Data Pelanggan</a>
+<a href="{{ url_for('penyewaan.daftar_penyewaan') }}"
+   class="{% if request.endpoint.startswith('penyewaan.') %}active{% endif %}">Penyewaan</a>
+<a href="{{ url_for('pengembalian.daftar_pengembalian') }}"
+   class="{% if request.endpoint.startswith('pengembalian.') %}active{% endif %}">Pengembalian</a>
+<a href="{{ url_for('denda.daftar_denda') }}"
+   class="{% if request.endpoint.startswith('denda.') %}active{% endif %}">Data Denda</a>
+<a href="{{ url_for('aktivitas.daftar_aktivitas') }}"
+   class="{% if request.endpoint.startswith('aktivitas.') %}active{% endif %}">Riwayat Aktivitas</a>
