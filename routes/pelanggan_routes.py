@@ -1,7 +1,6 @@
-
 import re
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
 from database.database.mysql_connection import get_mysql_connection
 from services.mongo_service import catat_aktivitas
 
@@ -12,6 +11,24 @@ EMAIL_PATTERN = re.compile(
     r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
 )
+
+
+# Fungsi bantu agar mendukung request dari JavaScript (Fetch/JSON) maupun Form HTML biasa
+def buat_respons(sukses, pesan, kategori="success", status_code=200):
+    is_ajax = (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or request.is_json
+        or "application/json" in request.headers.get("Accept", "")
+    )
+    if is_ajax:
+        return jsonify({
+            "status": "success" if sukses else "error",
+            "success": sukses,
+            "message": pesan
+        }), status_code
+
+    flash(pesan, kategori)
+    return redirect(url_for("pelanggan.daftar_pelanggan"))
 
 
 def _validasi_data_pelanggan(nama, nik, no_telepon, alamat, email):
@@ -35,11 +52,9 @@ def daftar_pelanggan():
     if connection:
         try:
             cursor = connection.cursor(dictionary=True)
-
             cursor.execute(
                 "SELECT * FROM pelanggan ORDER BY id_pelanggan DESC"
             )
-
             pelanggan = cursor.fetchall()
             cursor.close()
 
@@ -63,18 +78,19 @@ def daftar_pelanggan():
 # =====================================
 @pelanggan_bp.route("/pelanggan/tambah", methods=["POST"])
 def tambah_pelanggan():
-    nama = request.form.get("nama", "").strip()
-    nik = request.form.get("nik", "").strip()
-    no_telepon = request.form.get("no_telepon", "").strip()
-    alamat = request.form.get("alamat", "").strip()
-    email = request.form.get("email", "").strip().lower()
+    data = request.get_json(silent=True) or request.form
+
+    nama = str(data.get("nama", "")).strip()
+    nik = str(data.get("nik", "")).strip()
+    no_telepon = str(data.get("no_telepon", "")).strip()
+    alamat = str(data.get("alamat", "")).strip()
+    email = str(data.get("email", "")).strip().lower()
 
     error_validasi = _validasi_data_pelanggan(
         nama, nik, no_telepon, alamat, email
     )
     if error_validasi:
-        flash(error_validasi, "warning")
-        return redirect(url_for("pelanggan.daftar_pelanggan"))
+        return buat_respons(False, error_validasi, "warning", 400)
 
     connection = get_mysql_connection()
 
@@ -95,6 +111,7 @@ def tambah_pelanggan():
 
             id_baru = cursor.lastrowid
             connection.commit()
+            cursor.close()
 
             tercatat = catat_aktivitas(
                 user="Admin",
@@ -105,27 +122,27 @@ def tambah_pelanggan():
             )
 
             if tercatat:
-                flash("Pelanggan berhasil ditambahkan.", "success")
+                return buat_respons(True, "Pelanggan berhasil ditambahkan.", "success", 201)
             else:
-                flash(
+                return buat_respons(
+                    True,
                     "Pelanggan tersimpan, tetapi aktivitas gagal dicatat di MongoDB.",
-                    "warning"
+                    "warning",
+                    201
                 )
 
         except Exception as e:
             connection.rollback()
             print("ERROR TAMBAH PELANGGAN:", e)
             if getattr(e, "errno", None) == 1062:
-                flash("NIK atau email sudah terdaftar.", "danger")
+                return buat_respons(False, "NIK atau email sudah terdaftar.", "danger", 400)
             else:
-                flash(f"Gagal menambahkan pelanggan: {e}", "danger")
+                return buat_respons(False, f"Gagal menambahkan pelanggan: {e}", "danger", 500)
 
         finally:
             connection.close()
     else:
-        flash("Koneksi MySQL gagal.", "danger")
-
-    return redirect(url_for("pelanggan.daftar_pelanggan"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
 
 # =====================================
@@ -133,18 +150,19 @@ def tambah_pelanggan():
 # =====================================
 @pelanggan_bp.route("/pelanggan/edit/<int:id>", methods=["POST"])
 def edit_pelanggan(id):
-    nama = request.form.get("nama", "").strip()
-    nik = request.form.get("nik", "").strip()
-    no_telepon = request.form.get("no_telepon", "").strip()
-    alamat = request.form.get("alamat", "").strip()
-    email = request.form.get("email", "").strip().lower()
+    data = request.get_json(silent=True) or request.form
+
+    nama = str(data.get("nama", "")).strip()
+    nik = str(data.get("nik", "")).strip()
+    no_telepon = str(data.get("no_telepon", "")).strip()
+    alamat = str(data.get("alamat", "")).strip()
+    email = str(data.get("email", "")).strip().lower()
 
     error_validasi = _validasi_data_pelanggan(
         nama, nik, no_telepon, alamat, email
     )
     if error_validasi:
-        flash(error_validasi, "warning")
-        return redirect(url_for("pelanggan.daftar_pelanggan"))
+        return buat_respons(False, error_validasi, "warning", 400)
 
     connection = get_mysql_connection()
 
@@ -165,6 +183,7 @@ def edit_pelanggan(id):
             )
 
             connection.commit()
+            cursor.close()
 
             tercatat = catat_aktivitas(
                 user="Admin",
@@ -175,27 +194,27 @@ def edit_pelanggan(id):
             )
 
             if tercatat:
-                flash("Data pelanggan berhasil diperbarui.", "success")
+                return buat_respons(True, "Data pelanggan berhasil diperbarui.", "success", 200)
             else:
-                flash(
+                return buat_respons(
+                    True,
                     "Data pelanggan diperbarui, tetapi aktivitas gagal dicatat di MongoDB.",
-                    "warning"
+                    "warning",
+                    200
                 )
 
         except Exception as e:
             connection.rollback()
             print("ERROR EDIT PELANGGAN:", e)
             if getattr(e, "errno", None) == 1062:
-                flash("NIK atau email sudah digunakan pelanggan lain.", "danger")
+                return buat_respons(False, "NIK atau email sudah digunakan pelanggan lain.", "danger", 400)
             else:
-                flash(f"Gagal memperbarui pelanggan: {e}", "danger")
+                return buat_respons(False, f"Gagal memperbarui pelanggan: {e}", "danger", 500)
 
         finally:
             connection.close()
     else:
-        flash("Koneksi MySQL gagal.", "danger")
-
-    return redirect(url_for("pelanggan.daftar_pelanggan"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
 
 # =====================================
@@ -217,8 +236,7 @@ def hapus_pelanggan(id):
             data = cursor.fetchone()
 
             if data is None:
-                flash("Pelanggan tidak ditemukan.", "warning")
-                return redirect(url_for("pelanggan.daftar_pelanggan"))
+                return buat_respons(False, "Pelanggan tidak ditemukan.", "warning", 404)
 
             nama = data[0]
 
@@ -228,6 +246,7 @@ def hapus_pelanggan(id):
             )
 
             connection.commit()
+            cursor.close()
 
             tercatat = catat_aktivitas(
                 user="Admin",
@@ -238,26 +257,27 @@ def hapus_pelanggan(id):
             )
 
             if tercatat:
-                flash("Pelanggan berhasil dihapus.", "success")
+                return buat_respons(True, "Pelanggan berhasil dihapus.", "success", 200)
             else:
-                flash(
+                return buat_respons(
+                    True,
                     "Pelanggan dihapus, tetapi aktivitas gagal dicatat di MongoDB.",
-                    "warning"
+                    "warning",
+                    200
                 )
 
         except Exception as e:
             connection.rollback()
             print("ERROR HAPUS PELANGGAN:", e)
 
-            flash(
-                "Pelanggan tidak dapat dihapus karena mungkin "
-                "memiliki riwayat penyewaan.",
-                "danger"
+            return buat_respons(
+                False,
+                "Pelanggan tidak dapat dihapus karena mungkin memiliki riwayat penyewaan.",
+                "danger",
+                400
             )
 
         finally:
             connection.close()
     else:
-        flash("Koneksi MySQL gagal.", "danger")
-
-    return redirect(url_for("pelanggan.daftar_pelanggan"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)

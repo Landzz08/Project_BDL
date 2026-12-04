@@ -342,7 +342,7 @@
         if (submitButton) {
             submitButton.disabled = true;
         }
-        try {
+       try {
             const response = await fetch(form.action, {
                 method: form.method || "POST",
                 body: new FormData(form),
@@ -351,6 +351,10 @@
                     "X-Requested-With": "XMLHttpRequest"
                 }
             });
+            const contentType = response.headers.get("content-type") || "";
+            if (!contentType.includes("application/json")) {
+                throw new Error("Server mengirim respons non-JSON (Status " + response.status + "). Cek terminal VS Code.");
+            }
             const result = await response.json();
             showToast(result.message, result.category);
             const changed = result.success

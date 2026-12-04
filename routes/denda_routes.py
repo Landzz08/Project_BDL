@@ -1,6 +1,6 @@
 from decimal import Decimal, InvalidOperation
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, url_for, jsonify
 
 from database.database.mysql_connection import get_mysql_connection
 from services.mongo_service import catat_aktivitas
@@ -9,9 +9,27 @@ denda_bp = Blueprint("denda", __name__)
 STATUS_DENDA = ("Belum Dibayar", "Lunas")
 
 
+# Fungsi bantu agar mendukung request dari JavaScript (Fetch/JSON) maupun Form HTML biasa
+def buat_respons(sukses, pesan, kategori="success", status_code=200):
+    is_ajax = (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or request.is_json
+        or "application/json" in request.headers.get("Accept", "")
+    )
+    if is_ajax:
+        return jsonify({
+            "status": "success" if sukses else "error",
+            "success": sukses,
+            "message": pesan
+        }), status_code
+
+    flash(pesan, kategori)
+    return redirect(url_for("denda.daftar_denda"))
+
+
 def _jumlah_denda(value):
     try:
-        jumlah = Decimal(value)
+        jumlah = Decimal(str(value).strip())
     except (InvalidOperation, TypeError):
         return None
     if not jumlah.is_finite() or jumlah < 0 or jumlah > Decimal("9999999999.99"):
@@ -73,22 +91,21 @@ def daftar_denda():
 
 @denda_bp.route("/denda/tambah", methods=["POST"])
 def tambah_denda():
-    try:
-        id_pengembalian = int(request.form.get("id_pengembalian", ""))
-    except ValueError:
-        flash("Pilih data pengembalian yang valid.", "warning")
-        return redirect(url_for("denda.daftar_denda"))
+    data = request.get_json(silent=True) or request.form
 
-    jumlah = _jumlah_denda(request.form.get("jumlah_denda", ""))
-    status = request.form.get("status_pembayaran", "Belum Dibayar")
+    try:
+        id_pengembalian = int(data.get("id_pengembalian", ""))
+    except (TypeError, ValueError):
+        return buat_respons(False, "Pilih data pengembalian yang valid.", "warning", 400)
+
+    jumlah = _jumlah_denda(data.get("jumlah_denda", ""))
+    status = str(data.get("status_pembayaran", "Belum Dibayar")).strip()
     if jumlah is None or status not in STATUS_DENDA:
-        flash("Jumlah atau status pembayaran denda tidak valid.", "warning")
-        return redirect(url_for("denda.daftar_denda"))
+        return buat_respons(False, "Jumlah atau status pembayaran denda tidak valid.", "warning", 400)
 
     connection = get_mysql_connection()
     if not connection:
-        flash("Koneksi MySQL gagal.", "danger")
-        return redirect(url_for("denda.daftar_denda"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
     try:
         cursor = connection.cursor()
@@ -99,6 +116,7 @@ def tambah_denda():
         """, (id_pengembalian, jumlah, status))
         id_baru = cursor.lastrowid
         connection.commit()
+        cursor.close()
 
         tercatat = catat_aktivitas(
             user="Admin",
@@ -108,34 +126,34 @@ def tambah_denda():
             detail=f"Menambahkan denda untuk pengembalian ID {id_pengembalian}",
         )
         if tercatat:
-            flash("Denda berhasil ditambahkan.", "success")
+            return buat_respons(True, "Denda berhasil ditambahkan.", "success", 201)
         else:
-            flash(
+            return buat_respons(
+                True,
                 "Denda tersimpan, tetapi aktivitas gagal dicatat di MongoDB.",
                 "warning",
+                201,
             )
     except Exception as e:
         connection.rollback()
         print("ERROR TAMBAH DENDA:", e)
-        flash(f"Gagal menambahkan denda: {e}", "danger")
+        return buat_respons(False, f"Gagal menambahkan denda: {e}", "danger", 500)
     finally:
         connection.close()
-
-    return redirect(url_for("denda.daftar_denda"))
 
 
 @denda_bp.route("/denda/edit/<int:id>", methods=["POST"])
 def edit_denda(id):
-    jumlah = _jumlah_denda(request.form.get("jumlah_denda", ""))
-    status = request.form.get("status_pembayaran", "")
+    data = request.get_json(silent=True) or request.form
+
+    jumlah = _jumlah_denda(data.get("jumlah_denda", ""))
+    status = str(data.get("status_pembayaran", "")).strip()
     if jumlah is None or status not in STATUS_DENDA:
-        flash("Jumlah atau status pembayaran denda tidak valid.", "warning")
-        return redirect(url_for("denda.daftar_denda"))
+        return buat_respons(False, "Jumlah atau status pembayaran denda tidak valid.", "warning", 400)
 
     connection = get_mysql_connection()
     if not connection:
-        flash("Koneksi MySQL gagal.", "danger")
-        return redirect(url_for("denda.daftar_denda"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
     try:
         cursor = connection.cursor()
@@ -144,8 +162,8 @@ def edit_denda(id):
         )
         if cursor.fetchone() is None:
             connection.rollback()
-            flash("Data denda tidak ditemukan.", "warning")
-            return redirect(url_for("denda.daftar_denda"))
+            cursor.close()
+            return buat_respons(False, "Data denda tidak ditemukan.", "warning", 404)
 
         cursor.execute("""
             UPDATE denda
@@ -153,6 +171,7 @@ def edit_denda(id):
             WHERE id_denda = %s
         """, (jumlah, status, id))
         connection.commit()
+        cursor.close()
 
         tercatat = catat_aktivitas(
             user="Admin",
@@ -162,47 +181,48 @@ def edit_denda(id):
             detail=f"Mengubah denda ID {id}; status {status}",
         )
         if tercatat:
-            flash("Data denda berhasil diperbarui.", "success")
+            return buat_respons(True, "Data denda berhasil diperbarui.", "success", 200)
         else:
-            flash(
+            return buat_respons(
+                True,
                 "Denda diperbarui, tetapi aktivitas gagal dicatat di MongoDB.",
                 "warning",
+                200,
             )
     except Exception as e:
         connection.rollback()
         print("ERROR EDIT DENDA:", e)
-        flash(f"Gagal memperbarui denda: {e}", "danger")
+        return buat_respons(False, f"Gagal memperbarui denda: {e}", "danger", 500)
     finally:
         connection.close()
-
-    return redirect(url_for("denda.daftar_denda"))
 
 
 @denda_bp.route("/denda/status/<int:id>", methods=["POST"])
 def ubah_status_denda(id):
-    status = request.form.get("status_pembayaran", "")
+    data = request.get_json(silent=True) or request.form
+
+    status = str(data.get("status_pembayaran", "")).strip()
     if status not in STATUS_DENDA:
-        flash("Status pembayaran denda tidak valid.", "warning")
-        return redirect(url_for("denda.daftar_denda"))
+        return buat_respons(False, "Status pembayaran denda tidak valid.", "warning", 400)
 
     connection = get_mysql_connection()
     if not connection:
-        flash("Koneksi MySQL gagal.", "danger")
-        return redirect(url_for("denda.daftar_denda"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
     try:
         cursor = connection.cursor()
         cursor.execute("SELECT id_denda FROM denda WHERE id_denda = %s", (id,))
         if cursor.fetchone() is None:
             connection.rollback()
-            flash("Data denda tidak ditemukan.", "warning")
-            return redirect(url_for("denda.daftar_denda"))
+            cursor.close()
+            return buat_respons(False, "Data denda tidak ditemukan.", "warning", 404)
 
         cursor.execute("""
             UPDATE denda SET status_pembayaran = %s
             WHERE id_denda = %s
         """, (status, id))
         connection.commit()
+        cursor.close()
 
         tercatat = catat_aktivitas(
             user="Admin",
@@ -212,37 +232,37 @@ def ubah_status_denda(id):
             detail=f"Status pembayaran denda ID {id} menjadi {status}",
         )
         if tercatat:
-            flash("Status pembayaran denda berhasil diperbarui.", "success")
+            return buat_respons(True, "Status pembayaran denda berhasil diperbarui.", "success", 200)
         else:
-            flash(
+            return buat_respons(
+                True,
                 "Status diperbarui, tetapi aktivitas gagal dicatat di MongoDB.",
                 "warning",
+                200,
             )
     except Exception as e:
         connection.rollback()
         print("ERROR STATUS DENDA:", e)
-        flash(f"Gagal memperbarui status denda: {e}", "danger")
+        return buat_respons(False, f"Gagal memperbarui status denda: {e}", "danger", 500)
     finally:
         connection.close()
-
-    return redirect(url_for("denda.daftar_denda"))
 
 
 @denda_bp.route("/denda/hapus/<int:id>", methods=["POST"])
 def hapus_denda(id):
     connection = get_mysql_connection()
     if not connection:
-        flash("Koneksi MySQL gagal.", "danger")
-        return redirect(url_for("denda.daftar_denda"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
     try:
         cursor = connection.cursor()
         cursor.execute("DELETE FROM denda WHERE id_denda = %s", (id,))
         if cursor.rowcount == 0:
             connection.rollback()
-            flash("Data denda tidak ditemukan.", "warning")
-            return redirect(url_for("denda.daftar_denda"))
+            cursor.close()
+            return buat_respons(False, "Data denda tidak ditemukan.", "warning", 404)
         connection.commit()
+        cursor.close()
 
         tercatat = catat_aktivitas(
             user="Admin",
@@ -252,17 +272,17 @@ def hapus_denda(id):
             detail=f"Menghapus denda ID {id}",
         )
         if tercatat:
-            flash("Data denda berhasil dihapus.", "success")
+            return buat_respons(True, "Data denda berhasil dihapus.", "success", 200)
         else:
-            flash(
+            return buat_respons(
+                True,
                 "Denda dihapus, tetapi aktivitas gagal dicatat di MongoDB.",
                 "warning",
+                200,
             )
     except Exception as e:
         connection.rollback()
         print("ERROR HAPUS DENDA:", e)
-        flash(f"Gagal menghapus denda: {e}", "danger")
+        return buat_respons(False, f"Gagal menghapus denda: {e}", "danger", 500)
     finally:
         connection.close()
-
-    return redirect(url_for("denda.daftar_denda"))

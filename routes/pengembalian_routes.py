@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, url_for, jsonify
 
 from database.database.mysql_connection import get_mysql_connection
 from services.mongo_service import catat_aktivitas
@@ -9,9 +9,27 @@ from services.mongo_service import catat_aktivitas
 pengembalian_bp = Blueprint("pengembalian", __name__)
 
 
+# Fungsi bantu agar mendukung request dari JavaScript (Fetch/JSON) maupun Form HTML biasa
+def buat_respons(sukses, pesan, kategori="success", status_code=200):
+    is_ajax = (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or request.is_json
+        or "application/json" in request.headers.get("Accept", "")
+    )
+    if is_ajax:
+        return jsonify({
+            "status": "success" if sukses else "error",
+            "success": sukses,
+            "message": pesan
+        }), status_code
+
+    flash(pesan, kategori)
+    return redirect(url_for("pengembalian.daftar_pengembalian"))
+
+
 def _tanggal(value):
     try:
-        return datetime.strptime(value, "%Y-%m-%d").date()
+        return datetime.strptime(str(value), "%Y-%m-%d").date()
     except (TypeError, ValueError):
         return None
 
@@ -97,22 +115,21 @@ def daftar_pengembalian():
 
 @pengembalian_bp.route("/pengembalian/tambah", methods=["POST"])
 def tambah_pengembalian():
-    try:
-        id_penyewaan = int(request.form.get("id_penyewaan", ""))
-    except ValueError:
-        flash("Pilih penyewaan yang valid.", "warning")
-        return redirect(url_for("pengembalian.daftar_pengembalian"))
+    data = request.get_json(silent=True) or request.form
 
-    tanggal_aktual = _tanggal(request.form.get("tanggal_pengembalian"))
-    kondisi = request.form.get("kondisi_kendaraan", "").strip()
+    try:
+        id_penyewaan = int(data.get("id_penyewaan", ""))
+    except (TypeError, ValueError):
+        return buat_respons(False, "Pilih penyewaan yang valid.", "warning", 400)
+
+    tanggal_aktual = _tanggal(data.get("tanggal_pengembalian"))
+    kondisi = str(data.get("kondisi_kendaraan", "")).strip()
     if not tanggal_aktual or not kondisi or len(kondisi) > 100:
-        flash("Tanggal dan kondisi kendaraan wajib diisi dengan benar.", "warning")
-        return redirect(url_for("pengembalian.daftar_pengembalian"))
+        return buat_respons(False, "Tanggal dan kondisi kendaraan wajib diisi dengan benar.", "warning", 400)
 
     connection = get_mysql_connection()
     if not connection:
-        flash("Koneksi MySQL gagal.", "danger")
-        return redirect(url_for("pengembalian.daftar_pengembalian"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
     try:
         cursor = connection.cursor(dictionary=True)
@@ -126,12 +143,12 @@ def tambah_pengembalian():
         penyewaan = cursor.fetchone()
         if not penyewaan or penyewaan["status_penyewaan"] != "Berjalan":
             connection.rollback()
-            flash("Penyewaan tidak ditemukan atau sudah selesai.", "warning")
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
+            cursor.close()
+            return buat_respons(False, "Penyewaan tidak ditemukan atau sudah selesai.", "warning", 400)
         if tanggal_aktual < penyewaan["tanggal_sewa"]:
             connection.rollback()
-            flash("Tanggal pengembalian tidak boleh sebelum tanggal sewa.", "warning")
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
+            cursor.close()
+            return buat_respons(False, "Tanggal pengembalian tidak boleh sebelum tanggal sewa.", "warning", 400)
 
         keterlambatan, jumlah_denda = _hitung_denda(
             cursor, penyewaan["tanggal_rencana_kembali"], tanggal_aktual
@@ -160,6 +177,7 @@ def tambah_pengembalian():
                 VALUES (%s, %s)
             """, (id_baru, jumlah_denda))
         connection.commit()
+        cursor.close()
 
         tercatat = catat_aktivitas(
             user="Admin",
@@ -172,34 +190,34 @@ def tambah_pengembalian():
             ),
         )
         if tercatat:
-            flash("Pengembalian berhasil dicatat.", "success")
+            return buat_respons(True, "Pengembalian berhasil dicatat.", "success", 201)
         else:
-            flash(
+            return buat_respons(
+                True,
                 "Pengembalian tersimpan, tetapi aktivitas gagal dicatat di MongoDB.",
                 "warning",
+                201,
             )
     except Exception as e:
         connection.rollback()
         print("ERROR TAMBAH PENGEMBALIAN:", e)
-        flash(f"Gagal mencatat pengembalian: {e}", "danger")
+        return buat_respons(False, f"Gagal mencatat pengembalian: {e}", "danger", 500)
     finally:
         connection.close()
-
-    return redirect(url_for("pengembalian.daftar_pengembalian"))
 
 
 @pengembalian_bp.route("/pengembalian/edit/<int:id>", methods=["POST"])
 def edit_pengembalian(id):
-    tanggal_aktual = _tanggal(request.form.get("tanggal_pengembalian"))
-    kondisi = request.form.get("kondisi_kendaraan", "").strip()
+    data = request.get_json(silent=True) or request.form
+
+    tanggal_aktual = _tanggal(data.get("tanggal_pengembalian"))
+    kondisi = str(data.get("kondisi_kendaraan", "")).strip()
     if not tanggal_aktual or not kondisi or len(kondisi) > 100:
-        flash("Tanggal dan kondisi kendaraan wajib diisi dengan benar.", "warning")
-        return redirect(url_for("pengembalian.daftar_pengembalian"))
+        return buat_respons(False, "Tanggal dan kondisi kendaraan wajib diisi dengan benar.", "warning", 400)
 
     connection = get_mysql_connection()
     if not connection:
-        flash("Koneksi MySQL gagal.", "danger")
-        return redirect(url_for("pengembalian.daftar_pengembalian"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
     try:
         cursor = connection.cursor(dictionary=True)
@@ -212,8 +230,8 @@ def edit_pengembalian(id):
         pengembalian = cursor.fetchone()
         if not pengembalian:
             connection.rollback()
-            flash("Data pengembalian tidak ditemukan.", "warning")
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
+            cursor.close()
+            return buat_respons(False, "Data pengembalian tidak ditemukan.", "warning", 404)
 
         id_penyewaan = pengembalian["id_penyewaan"]
         cursor.execute("""
@@ -225,12 +243,12 @@ def edit_pengembalian(id):
         penyewaan = cursor.fetchone()
         if not penyewaan:
             connection.rollback()
-            flash("Data penyewaan terkait tidak ditemukan.", "warning")
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
+            cursor.close()
+            return buat_respons(False, "Data penyewaan terkait tidak ditemukan.", "warning", 404)
         if tanggal_aktual < penyewaan["tanggal_sewa"]:
             connection.rollback()
-            flash("Tanggal pengembalian tidak boleh sebelum tanggal sewa.", "warning")
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
+            cursor.close()
+            return buat_respons(False, "Tanggal pengembalian tidak boleh sebelum tanggal sewa.", "warning", 400)
         keterlambatan, jumlah_denda = _hitung_denda(
             cursor, penyewaan["tanggal_rencana_kembali"], tanggal_aktual
         )
@@ -244,8 +262,8 @@ def edit_pengembalian(id):
         denda = cursor.fetchone()
         if denda and denda["status_pembayaran"] == "Lunas":
             connection.rollback()
-            flash("Pengembalian tidak dapat diedit setelah dendanya lunas.", "warning")
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
+            cursor.close()
+            return buat_respons(False, "Pengembalian tidak dapat diedit setelah dendanya lunas.", "warning", 400)
 
         cursor.execute("""
             UPDATE pengembalian
@@ -269,6 +287,7 @@ def edit_pengembalian(id):
                 VALUES (%s, %s)
             """, (id, jumlah_denda))
         connection.commit()
+        cursor.close()
 
         tercatat = catat_aktivitas(
             user="Admin",
@@ -278,28 +297,27 @@ def edit_pengembalian(id):
             detail=f"Mengubah data pengembalian ID {id}",
         )
         if tercatat:
-            flash("Data pengembalian berhasil diperbarui.", "success")
+            return buat_respons(True, "Data pengembalian berhasil diperbarui.", "success", 200)
         else:
-            flash(
+            return buat_respons(
+                True,
                 "Data pengembalian diperbarui, tetapi aktivitas gagal dicatat di MongoDB.",
                 "warning",
+                200,
             )
     except Exception as e:
         connection.rollback()
         print("ERROR EDIT PENGEMBALIAN:", e)
-        flash(f"Gagal memperbarui pengembalian: {e}", "danger")
+        return buat_respons(False, f"Gagal memperbarui pengembalian: {e}", "danger", 500)
     finally:
         connection.close()
-
-    return redirect(url_for("pengembalian.daftar_pengembalian"))
 
 
 @pengembalian_bp.route("/pengembalian/hapus/<int:id>", methods=["POST"])
 def hapus_pengembalian(id):
     connection = get_mysql_connection()
     if not connection:
-        flash("Koneksi MySQL gagal.", "danger")
-        return redirect(url_for("pengembalian.daftar_pengembalian"))
+        return buat_respons(False, "Koneksi MySQL gagal.", "danger", 500)
 
     try:
         cursor = connection.cursor(dictionary=True)
@@ -312,8 +330,8 @@ def hapus_pengembalian(id):
         pengembalian = cursor.fetchone()
         if not pengembalian:
             connection.rollback()
-            flash("Data pengembalian tidak ditemukan.", "warning")
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
+            cursor.close()
+            return buat_respons(False, "Data pengembalian tidak ditemukan.", "warning", 404)
 
         cursor.execute(
             "SELECT id_denda FROM denda WHERE id_pengembalian = %s",
@@ -321,11 +339,13 @@ def hapus_pengembalian(id):
         )
         if cursor.fetchone():
             connection.rollback()
-            flash(
+            cursor.close()
+            return buat_respons(
+                False,
                 "Hapus data denda terkait terlebih dahulu sebelum menghapus pengembalian.",
                 "warning",
+                400,
             )
-            return redirect(url_for("pengembalian.daftar_pengembalian"))
 
         id_penyewaan = pengembalian["id_penyewaan"]
         cursor.execute("""
@@ -347,6 +367,7 @@ def hapus_pengembalian(id):
             WHERE id_kendaraan = %s
         """, (penyewaan["id_kendaraan"],))
         connection.commit()
+        cursor.close()
 
         tercatat = catat_aktivitas(
             user="Admin",
@@ -356,17 +377,17 @@ def hapus_pengembalian(id):
             detail=f"Menghapus pengembalian ID {id} dan membuka kembali penyewaan",
         )
         if tercatat:
-            flash("Data pengembalian berhasil dihapus.", "success")
+            return buat_respons(True, "Data pengembalian berhasil dihapus.", "success", 200)
         else:
-            flash(
+            return buat_respons(
+                True,
                 "Pengembalian dihapus, tetapi aktivitas gagal dicatat di MongoDB.",
                 "warning",
+                200,
             )
     except Exception as e:
         connection.rollback()
         print("ERROR HAPUS PENGEMBALIAN:", e)
-        flash(f"Gagal menghapus pengembalian: {e}", "danger")
+        return buat_respons(False, f"Gagal menghapus pengembalian: {e}", "danger", 500)
     finally:
         connection.close()
-
-    return redirect(url_for("pengembalian.daftar_pengembalian"))
